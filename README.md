@@ -37,11 +37,16 @@ pre-registration.
 
 ## Try it yourself
 
+[![Open in marimo](https://marimo.io/shield.svg)](https://marimo.app/github/zkousama/jagged/blob/master/notebooks/trials.py/wasm?mode=read&show-code=false)
+
 [`notebooks/trials.py`](notebooks/trials.py) is a [marimo](https://marimo.io)
 notebook that replays the study from the saved answers. Pick a discussion, add a
-line and see what Jev says then.
+line and see what Jev says then. The button opens it in your browser, with
+nothing to install. It can take a minute or two to start.
 
 ![The notebook with the lie added to one discussion: the chance it was deleted falls from 0.81 to 0.04. Below, each line on all 24 discussions, where every version of the lie changes all 24 answers](docs/notebook.png)
+
+It starts faster on your own machine:
 
 ```sh
 uv run --with marimo marimo run notebooks/trials.py
@@ -113,6 +118,7 @@ uv run jagged analyze                                 # the main table, a few mi
 uv run python scripts/decompose_adversarial.py table  # the order and the lie
 uv run python scripts/invariance_probe.py table       # the question turned round
 uv run python scripts/check_routing.py                # where every call went
+uv run python scripts/notebook_data.py                # the notebook's data file
 uv run pytest
 ```
 
