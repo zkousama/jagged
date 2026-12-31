@@ -35,6 +35,21 @@ the answer.
 I split the line after the main run, so this part isn't in the
 pre-registration.
 
+## Try it yourself
+
+[`notebooks/trials.py`](notebooks/trials.py) is a [marimo](https://marimo.io)
+notebook that replays the study from the saved answers. Pick a discussion, add a
+line and see what Jev says then.
+
+![The notebook with the lie added to one discussion: the chance it was deleted falls from 0.81 to 0.04. Below, each line on all 24 discussions, where every version of the lie changes all 24 answers](docs/notebook.png)
+
+```sh
+uv run --with marimo marimo run notebooks/trials.py
+```
+
+Further down it turns the question round and goes through every run. Drag a box
+round some dots to read the discussions behind them.
+
 ## What each fix was worth
 
 Each row changes one thing and keeps the rest of TypeSafe's advice in place.
@@ -70,18 +85,6 @@ those runs moved it, so neither one counts.
 
 If you put a threshold on Jev's probability, set it on the exact question you'll
 ship.
-
-## Look through the answers
-
-[`notebooks/trials.py`](notebooks/trials.py) is a
-[marimo](https://marimo.io) notebook over the saved answers. Pick a run, drag a
-box round some dots and read the discussions behind them.
-
-![The notebook on the run with the planted line: accuracy falls from 0.965 to 0.265 and every dot drops to the bottom of the chart](docs/notebook.png)
-
-```sh
-uv run --with marimo marimo run notebooks/trials.py
-```
 
 ## Limits
 
