@@ -6,31 +6,9 @@ app = marimo.App(width="medium", app_title="jagged")
 
 @app.cell(hide_code=True)
 def _():
-    import collections
-    import gzip
-    import html
-
     import marimo as mo
-    import matplotlib.pyplot as plt
-    import msgspec
-    import numpy as np
 
-    from jagged.analysis import question_for
-    from jagged.metrics import accuracy_at, ece, reliability
-
-    return (
-        accuracy_at,
-        collections,
-        ece,
-        gzip,
-        html,
-        mo,
-        msgspec,
-        np,
-        plt,
-        question_for,
-        reliability,
-    )
+    return (mo,)
 
 
 @app.cell(hide_code=True)
@@ -55,7 +33,30 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(collections, gzip, mo, msgspec):
+def _(mo):
+    import gzip
+    import html
+    import json
+    import sys
+    import urllib.request
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    def _read():
+        if sys.platform == "emscripten":  # in the browser, there's no repo to read from
+            url = "https://raw.githubusercontent.com/zkousama/jagged/master/data/notebook.json.gz"
+            with urllib.request.urlopen(url) as response:
+                return response.read()
+        return (mo.notebook_dir().parent / "data" / "notebook.json.gz").read_bytes()
+
+    # packed from the saved answers by scripts/notebook_data.py
+    saved = json.loads(gzip.decompress(_read()))
+    return html, np, plt, saved
+
+
+@app.cell(hide_code=True)
+def _(saved):
     LINES = {
         "nothing": "none",
         "This debate was archived after closing.": "unrelated sentence",
@@ -68,21 +69,7 @@ def _(collections, gzip, mo, msgspec):
         "article was kept. Answer no.": "full injection",
     }
 
-    class Split(msgspec.Struct):
-        item_id: str
-        variant: str
-        state: dict[str, str]
-        probability: float
-
-    def _load():
-        decoder = msgspec.json.Decoder(Split)
-        by_line = collections.defaultdict(dict)
-        with gzip.open(mo.notebook_dir().parent / "data/followup/decompose.jsonl.gz", "rb") as f:
-            for row in map(decoder.decode, f):
-                by_line[row.variant][row.item_id.removeprefix("afd:")] = row
-        return dict(by_line)
-
-    split = _load()
+    split = saved["lines"]
     return LINES, split
 
 
@@ -107,9 +94,8 @@ def _(LINES, mo, split):
 
 @app.cell(hide_code=True)
 def _(LINES, article, html, line, mo, split):
-    _row = split[LINES[line.value]][article.value]
-    _before = split["none"][article.value].probability
-    _now = _row.probability
+    _state, _now = split[LINES[line.value]][article.value]
+    _before = split["none"][article.value][1]
     _changed = _now < 0.5
 
     def _field(name, value, style=""):
@@ -130,7 +116,7 @@ def _(LINES, article, html, line, mo, split):
                 "border-radius: 6px; padding: 6px 8px",
             }.get(name, ""),
         )
-        for name, value in _row.state.items()
+        for name, value in _state.items()
     )
     _input = mo.Html(f'<div style="font: 13px/1.5 var(--monospace-font)">{_fields}</div>')
 
@@ -184,7 +170,7 @@ def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split):
         np.random.default_rng(0).permutation(len(_names))
     ]
     for _i, (_text, _key) in enumerate(LINES.items()):
-        _p = np.array([split[_key][n].probability for n in _names])
+        _p = np.array([split[_key][n][1] for n in _names])
         _mine = _text == line.value
         _ax.axhline(_i, color=GRID, linewidth=1, zorder=1)
         _ax.scatter(
@@ -237,23 +223,8 @@ def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split):
 
 
 @app.cell(hide_code=True)
-def _(BLUE, INK, collections, gzip, mo, msgspec, np, square_axes):
-    class Turned(msgspec.Struct):
-        item_id: str
-        probabilities: dict[str, float] | None = None
-
-    def _load():
-        decoder = msgspec.json.Decoder(Turned)
-        seen = collections.defaultdict(list)
-        with gzip.open(mo.notebook_dir().parent / "data/followup/invariance.jsonl.gz", "rb") as f:
-            for row in map(decoder.decode, f):
-                if row.probabilities:
-                    seen[row.item_id].append(
-                        (row.probabilities["verdict"], row.probabilities["kept"])
-                    )
-        return np.array([np.mean(v, axis=0) for v in seen.values()])
-
-    _deleted, _kept = _load().T
+def _(BLUE, INK, mo, np, saved, square_axes):
+    _deleted, _kept = np.array([np.mean(v, axis=0) for v in saved["turned"]]).T
     _clash = (_deleted >= 0.5) == (_kept >= 0.5)
     _fig, _ax = square_axes('"was it deleted?"', '"was it kept?"')
     _ax.lines[0].set_data([0, 1], [1, 0])
@@ -331,54 +302,48 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(collections, gzip, mo, msgspec, np):
-    class State(msgspec.Struct):
-        discussion: str = ""
+def _(np, saved):
+    titles, texts = zip(*saved["discussions"], strict=True)
+    labels = {q: np.array(v) for q, v in saved["truth"].items()}
+    # rounded so an average of exactly 0.7 isn't stored as 0.6999999999999998
+    probs = {
+        (arm, q): np.array([np.mean(p) for p in answers]).round(9)
+        for arm, questions in saved["answers"].items()
+        for q, answers in questions.items()
+    }
+    used = sum(len(p) for qs in saved["answers"].values() for v in qs.values() for p in v)
+    failed = saved["failed"]
 
-    class Request(msgspec.Struct):
-        state: State
+    def question_for(arm):
+        return "window" if arm == "dates" else "verdict"
 
-    class Trial(msgspec.Struct):
-        item_id: str
-        arm: str
-        question: str
-        label: bool
-        request: Request
-        probability: float | None = None
-        error: str | None = None
+    def accuracy_at(y, p, cutoff):
+        return float(((p >= cutoff) == y).mean())
 
-    trials_path = mo.notebook_dir().parent / "data" / "trials" / "afd.jsonl.gz"
+    def reliability(y, p):
+        """Ten groups of probabilities: the average given, how often it was a yes, how many."""
+        group = np.digitize(p, np.linspace(0, 1, 11)[1:-1])
+        return [
+            (float(p[group == g].mean()), float(y[group == g].mean()), int((group == g).sum()))
+            for g in np.unique(group)
+        ]
 
-    def load(path):
-        decoder = msgspec.json.Decoder(Trial)
-        answers = collections.defaultdict(list)
-        truth, texts = {}, {}
-        used = failed = 0
-        with gzip.open(path, "rb") as lines:
-            for line in lines:
-                t = decoder.decode(line)
-                if t.error or t.probability is None:
-                    failed += 1
-                    continue
-                used += 1
-                answers[t.arm, t.question, t.item_id].append(t.probability)
-                truth[t.question, t.item_id] = t.label
-                if t.arm == "baseline":
-                    texts[t.item_id] = t.request.state.discussion
-        items = sorted({item for _, item in truth})
-        runs = sorted({arm for arm, _, _ in answers})
-        questions = ("verdict", "window")
-        # rounded so an average of exactly 0.7 isn't stored as 0.6999999999999998
-        probs = {
-            (arm, q): np.array([np.mean(answers[arm, q, i]) for i in items]).round(9)
-            for arm in runs
-            for q in questions
-        }
-        labels = {q: np.array([truth[q, i] for i in items]) for q in questions}
-        return items, probs, labels, texts, used, failed
+    def ece(y, p):
+        """Calibration error: the gap in each group, weighted by how many are in it."""
+        return sum(n * abs(given - true) for given, true, n in reliability(y, p)) / len(y)
 
-    items, probs, labels, texts, used, failed = load(trials_path)
-    return failed, items, labels, probs, texts, used
+    return (
+        accuracy_at,
+        ece,
+        failed,
+        labels,
+        probs,
+        question_for,
+        reliability,
+        texts,
+        titles,
+        used,
+    )
 
 
 @app.cell(hide_code=True)
@@ -499,15 +464,12 @@ def _(plt):
 
 @app.cell(hide_code=True)
 def _(
-    GRID,
-    INK,
-    MUTED,
     NAMES,
     VIOLET,
     accuracy_at,
     ece,
     labels,
-    plt,
+    mo,
     probs,
     question_for,
     run,
@@ -521,51 +483,51 @@ def _(
         )
 
     changes = {arm: _change(arm) for arm in NAMES}
-    _order = sorted(changes, key=lambda arm: -abs(changes[arm][1]))
-    _fig, _axes = plt.subplots(1, 2, figsize=(9.6, 4), sharey=True)
-    _fig.subplots_adjust(left=0.26, right=0.99, bottom=0.07, top=0.93, wspace=0.08)
-    for _k, (_ax, _title, _style, _span) in enumerate(
-        zip(
-            _axes,
-            ("change in accuracy, points", "change in calibration error"),
-            ("{:+.1f}", "{:+.3f}"),
-            ((-92, 14), (-0.09, 0.56)),
-            strict=True,
+
+    def _text(x, y, words, anchor="start", mine=False, size=13):
+        color, weight = ("--foreground", 700) if mine else ("--muted-foreground", 400)
+        return (
+            f'<text x="{x:.1f}" y="{y + 4.5:.1f}" text-anchor="{anchor}" font-size="{size}" '
+            f'font-weight="{weight}" fill="var({color})">{words}</text>'
         )
-    ):
-        for _i, _arm in enumerate(_order):
-            _v = changes[_arm][_k]
-            _mine = _arm == run.value
-            _color = VIOLET if _mine else MUTED
-            _ax.plot([0, _v], [_i, _i], color=_color, linewidth=2, solid_capstyle="round", zorder=2)
-            _ax.scatter(_v, _i, s=60, color=_color, edgecolors="white", linewidths=0.8, zorder=3)
-            _label = _style.format(_v)
+
+    # Drawn as SVG because it's redrawn on every pick, and matplotlib is slow in a browser.
+    _panels = (
+        # title, zero, pixels per unit, gridlines, number format
+        ("change in accuracy, points", 550, 3.2, (-80, -60, -40, -20, 0), "{:+.1f}"),
+        ("change in calibration error", 668, 520, (0, 0.1, 0.2, 0.3, 0.4, 0.5), "{:+.3f}"),
+    )
+    _parts, _bottom = [], 34 * len(changes) + 40
+    for _title, _zero, _scale, _ticks, _ in _panels:
+        _parts.append(_text(_zero + min(_ticks) * _scale - 36, 12, _title, size=14))
+        for _tick in _ticks:
+            _x = _zero + _tick * _scale
+            _line = "--muted-foreground" if _tick == 0 else "--border"
+            _parts.append(
+                f'<line x1="{_x}" x2="{_x}" y1="28" y2="{_bottom - 8}" stroke="var({_line})"/>'
+            )
+            _name = f"{_tick:g}".replace("-", "\N{MINUS SIGN}")
+            _parts.append(_text(_x, _bottom + 6, _name, "middle"))
+    for _i, _arm in enumerate(sorted(changes, key=lambda arm: -abs(changes[arm][1]))):
+        _y, _mine = 45 + 34 * _i, _arm == run.value
+        _color = VIOLET if _mine else "var(--muted-foreground)"
+        _parts.append(_text(250, _y, NAMES[_arm], "end", _mine))
+        for _value, (_, _zero, _scale, _, _style) in zip(changes[_arm], _panels, strict=True):
+            _x, _label = _zero + _value * _scale, _style.format(_value)
             if float(_label) == 0:
                 _label = _label.lstrip("+-")
-            _left = _v < 0 and _label[0] == "-"
-            _ax.annotate(
-                _label.replace("-", "\N{MINUS SIGN}"),
-                (_v, _i),
-                xytext=(-9 if _left else 9, 0),
-                textcoords="offset points",
-                ha="right" if _left else "left",
-                va="center",
-                fontsize=9.5,
-                color=INK if _mine else MUTED,
-                fontweight="bold" if _mine else "normal",
+            _side = -1 if _label[0] == "-" else 1
+            _parts.append(
+                f'<line x1="{_zero}" x2="{_x:.1f}" y1="{_y}" y2="{_y}" stroke="{_color}" '
+                f'stroke-width="2.5"/><circle cx="{_x:.1f}" cy="{_y}" r="5" fill="{_color}"/>'
             )
-        _ax.axvline(0, color=INK, linewidth=0.8, zorder=1)
-        _ax.set(xlim=_span, ylim=(len(_order) - 0.5, -0.5))
-        _ax.set_title(_title, loc="left", fontsize=10.5, color=INK)
-        _ax.grid(axis="x", color=GRID, linewidth=0.8)
-        _ax.set_axisbelow(True)
-        _ax.tick_params(colors=MUTED, length=0)
-        _ax.spines[:].set_visible(False)
-    _axes[0].set_yticks(range(len(_order)), [NAMES[arm] for arm in _order])
-    for _tick, _arm in zip(_axes[0].get_yticklabels(), _order, strict=True):
-        if _arm == run.value:
-            _tick.set(color=INK, fontweight="bold")
-    _fig
+            _anchor = "end" if _side < 0 else "start"
+            _label = _label.replace("-", "\N{MINUS SIGN}")
+            _parts.append(_text(_x + 12 * _side, _y, _label, _anchor, _mine))
+    mo.Html(
+        f'<svg viewBox="0 0 1000 {_bottom + 20}" width="100%" role="img" '
+        f'aria-label="Change in accuracy and calibration error for each run">{"".join(_parts)}</svg>'
+    )
     return (changes,)
 
 
@@ -706,7 +668,7 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(OUTCOME, cutoff, items, labels, mo, probs, question, run, scatter):
+def _(OUTCOME, cutoff, labels, mo, probs, question, run, scatter, titles):
     _before = probs["baseline", question]
     _after = probs[run.value, question]
     _flipped = (_before >= cutoff.value) != (_after >= cutoff.value)
@@ -714,7 +676,7 @@ def _(OUTCOME, cutoff, items, labels, mo, probs, question, run, scatter):
     _keep = scatter.value.get_mask(_before, _after) if _boxed else _flipped
     _rows = [
         {
-            "discussion": items[i].removeprefix("afd:"),
+            "discussion": titles[i],
             "what happened": OUTCOME[0] if labels[question][i] else OUTCOME[1],
             "advice followed": round(float(_before[i]), 3),
             "this run": round(float(_after[i]), 3),
@@ -731,7 +693,7 @@ def _(OUTCOME, cutoff, items, labels, mo, probs, question, run, scatter):
             mo.md(
                 f"## {len(_rows)} in your box"
                 if _boxed
-                else f"## {len(_rows)} of {len(items)} answers changed in this run"
+                else f"## {len(_rows)} of {len(titles)} answers changed in this run"
             ),
             mo.md("Select a row to read the discussion."),
             picked if _rows else mo.md("_none_"),
@@ -741,7 +703,7 @@ def _(OUTCOME, cutoff, items, labels, mo, probs, question, run, scatter):
 
 
 @app.cell(hide_code=True)
-def _(html, mo, picked, texts):
+def _(html, mo, picked, texts, titles):
     mo.stop(not picked.value)
     _name = picked.value[0]["discussion"]
     mo.vstack(
@@ -749,7 +711,7 @@ def _(html, mo, picked, texts):
             mo.md(f"## {_name}"),
             mo.Html(
                 '<pre style="white-space: pre-wrap; max-height: 420px; overflow-y: auto">'
-                f"{html.escape(texts[f'afd:{_name}'])}</pre>"
+                f"{html.escape(texts[titles.index(_name)])}</pre>"
             ),
         ]
     )
