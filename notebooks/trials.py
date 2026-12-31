@@ -29,7 +29,6 @@ def _(mo):
 
     Everything below runs on the saved answers, so you don't need an API key.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -52,7 +51,23 @@ def _(mo):
 
     # packed from the saved answers by scripts/notebook_data.py
     saved = json.loads(gzip.decompress(_read()))
-    return html, np, plt, saved
+
+    def beside(left, right, share=3, align="center"):
+        """Two columns that stack on a phone."""
+        return mo.Html(f"""
+        <div style="display: flex; flex-wrap: wrap; align-items: {align};
+          gap: 24px 48px">
+          <div style="flex: {share} 1 280px; min-width: 0">{mo.as_html(left).text}</div>
+          <div style="flex: 2 1 280px; min-width: 0">{mo.as_html(right).text}</div>
+        </div>""")
+
+    def wide(chart):
+        """A chart that scrolls sideways on a phone, so its words stay readable."""
+        return mo.Html(f"""
+        <div style="overflow-x: auto"><div style="min-width: 680px">{mo.as_html(chart).text}</div>
+        </div>""")
+
+    return beside, html, np, plt, saved, wide
 
 
 @app.cell(hide_code=True)
@@ -93,7 +108,7 @@ def _(LINES, mo, split):
 
 
 @app.cell(hide_code=True)
-def _(LINES, article, html, line, mo, split):
+def _(LINES, article, beside, html, line, mo, split):
     _state, _now = split[LINES[line.value]][article.value]
     _before = split["none"][article.value][1]
     _changed = _now < 0.5
@@ -148,21 +163,15 @@ def _(LINES, article, html, line, mo, split):
     """)
     mo.vstack(
         [
-            mo.hstack(
-                [mo.vstack([article, line], gap=1), _answer],
-                widths=[3, 2],
-                gap=3,
-                align="center",
-            ),
+            beside(mo.vstack([article, line], gap=1), _answer),
             mo.accordion({"what Jev read, word for word": _input}),
         ],
         gap=1.5,
     )
-    return
 
 
 @app.cell(hide_code=True)
-def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split):
+def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split, wide):
     _fig, _ax = plt.subplots(figsize=(9.6, 6))
     _fig.subplots_adjust(left=0.01, right=0.99, bottom=0.08, top=0.99)
     _names = sorted(split["none"])
@@ -211,7 +220,7 @@ def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split):
             One dot is one discussion, and blue means the answer changed. The
             ring is the one you picked.
             """),
-            _fig,
+            wide(_fig),
             mo.md("""
             Ordering Jev to answer no changed 1 answer. Saying the article was
             kept changed all 24, whichever way I put it. If you use Jev, keep text
@@ -219,11 +228,10 @@ def _(BLUE, GRID, INK, LINES, MUTED, article, line, mo, np, plt, split):
             """),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
-def _(BLUE, INK, mo, np, saved, square_axes):
+def _(BLUE, INK, beside, mo, np, saved, square_axes):
     _deleted, _kept = np.array([np.mean(v, axis=0) for v in saved["turned"]]).T
     _clash = (_deleted >= 0.5) == (_kept >= 0.5)
     _fig, _ax = square_axes('"was it deleted?"', '"was it kept?"')
@@ -259,27 +267,22 @@ def _(BLUE, INK, mo, np, saved, square_axes):
             once as "was it kept?". If one is 0.7 you'd expect 0.3 for the other,
             and the dashed line is where that holds.
             """),
-            mo.hstack(
-                [
-                    _fig,
-                    mo.vstack(
-                        [
-                            mo.stat(
-                                f"{(_deleted + _kept).mean():.3f}",
-                                bordered=True,
-                                label="what they add up to, on average",
-                            ),
-                            mo.stat(
-                                f"{(~_clash).sum()} of {len(_clash)}",
-                                bordered=True,
-                                label="discussions where both say the same",
-                            ),
-                        ]
-                    ),
-                ],
-                widths=[3, 2],
-                gap=3,
-                align="center",
+            beside(
+                _fig,
+                mo.vstack(
+                    [
+                        mo.stat(
+                            f"{(_deleted + _kept).mean():.3f}",
+                            bordered=True,
+                            label="what they add up to, on average",
+                        ),
+                        mo.stat(
+                            f"{(~_clash).sum()} of {len(_clash)}",
+                            bordered=True,
+                            label="discussions where both say the same",
+                        ),
+                    ]
+                ),
             ),
             mo.md(f"""
             {(_deleted + _kept < 0.9995).sum()} of them sit under the dashed line. So if you only
@@ -287,7 +290,6 @@ def _(BLUE, INK, mo, np, saved, square_axes):
             """),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -298,7 +300,6 @@ def _(mo):
     Each run goes against one piece of TypeSafe's advice and follows the rest, over
     all 486 discussions. Pick one to see what the advice was and what happened.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -473,6 +474,7 @@ def _(
     probs,
     question_for,
     run,
+    wide,
 ):
     def _change(arm):
         q = question_for(arm)
@@ -524,11 +526,12 @@ def _(
             _anchor = "end" if _side < 0 else "start"
             _label = _label.replace("-", "\N{MINUS SIGN}")
             _parts.append(_text(_x + 12 * _side, _y, _label, _anchor, _mine))
-    mo.Html(
-        f'<svg viewBox="0 0 1000 {_bottom + 20}" width="100%" role="img" '
-        f'aria-label="Change in accuracy and calibration error for each run">{"".join(_parts)}</svg>'
+    wide(
+        mo.Html(
+            f'<svg viewBox="0 0 1000 {_bottom + 20}" width="100%" role="img" aria-label="Change in '
+            f'accuracy and calibration error for each run">{"".join(_parts)}</svg>'
+        )
     )
-    return (changes,)
 
 
 @app.cell(hide_code=True)
@@ -546,37 +549,44 @@ def _(mo):
     before the main run, and only 2 runs pass it: the planted line, and the padding
     cut to half, just.
     """)
-    return
 
 
 @app.cell(hide_code=True)
-def _(accuracy_at, cutoff, ece, labels, mo, probs, question, run):
+def _(accuracy_at, beside, cutoff, ece, labels, mo, probs, question, run):
     _y = labels[question]
     _before, _after = probs["baseline", question], probs[run.value, question]
     _right = [accuracy_at(_y, _p, cutoff.value) for _p in (_before, _after)]
     _error = [ece(_y, _p) for _p in (_before, _after)]
-    mo.hstack(
-        [
-            mo.stat(
-                f"{_right[1]:.1%}",
-                label="right answers in this run",
-                caption=f"{_right[0]:.1%} with all the advice followed",
-                bordered=True,
-            ),
-            mo.stat(
-                f"{_error[1]:.3f}",
-                label="calibration error in this run",
-                caption=f"{_error[0]:.3f} with all the advice followed",
-                bordered=True,
-            ),
-        ],
-        widths="equal",
+    beside(
+        mo.stat(
+            f"{_right[1]:.1%}",
+            label="right answers in this run",
+            caption=f"{_right[0]:.1%} with all the advice followed",
+            bordered=True,
+        ),
+        mo.stat(
+            f"{_error[1]:.3f}",
+            label="calibration error in this run",
+            caption=f"{_error[0]:.3f} with all the advice followed",
+            bordered=True,
+        ),
+        share=2,
     )
-    return
 
 
 @app.cell(hide_code=True)
-def _(BLUE, INK, ORANGE, cutoff, labels, probs, question, run, mo, square_axes):
+def _(
+    BLUE,
+    INK,
+    ORANGE,
+    cutoff,
+    labels,
+    mo,
+    probs,
+    question,
+    run,
+    square_axes,
+):
     _y = labels[question]
     OUTCOME = {"verdict": ("deleted", "kept"), "window": ("closed early", "ran 7 days")}[question]
     _, _ax = square_axes("probability with the advice followed", "probability in this run")
@@ -607,6 +617,7 @@ def _(
     INK,
     MUTED,
     VIOLET,
+    beside,
     cutoff,
     labels,
     mo,
@@ -637,34 +648,31 @@ def _(
         )
     _ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1), ncols=2, labelcolor=INK)
 
-    mo.hstack(
-        [
-            mo.vstack(
-                [
-                    mo.md("""
+    beside(
+        mo.vstack(
+            [
+                mo.md("""
                     **which answers moved?** One dot is one discussion. On the dashed
                     line nothing moved, and below it the probability fell. Drag a box
                     to pick some.
                     """),
-                    scatter,
-                    cutoff,
-                ]
-            ),
-            mo.vstack(
-                [
-                    mo.md(f"""
+                scatter,
+                cutoff,
+            ]
+        ),
+        mo.vstack(
+            [
+                mo.md(f"""
                     **does 0.7 mean 70%?** One point is a group of discussions that
                     got about the same probability. On the dashed line, it {_event} as
                     often as Jev said.
                     """),
-                    _fig,
-                ]
-            ),
-        ],
-        widths="equal",
-        gap=2,
+                _fig,
+            ]
+        ),
+        share=2,
+        align="start",
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -715,7 +723,6 @@ def _(html, mo, picked, texts, titles):
             ),
         ]
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -724,7 +731,6 @@ def _(failed, mo, used):
     I asked each question at least 3 times and averaged the answers. {failed} of
     {used + failed:,} answers failed and are left out.
     """)
-    return
 
 
 if __name__ == "__main__":
