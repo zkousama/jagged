@@ -6,3 +6,4 @@ data/cache/
 .env
 .env.*
 !.env.example
+__marimo__/
